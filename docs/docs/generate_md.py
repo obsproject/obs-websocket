@@ -307,7 +307,7 @@ if output.endswith('\n\n'):
     output = output[:-1]
 
 # Write new protocol MD
-with open('../generated/protocol.md', 'w') as f:
+with open('../generated/protocol.md', 'w', encoding='utf-8') as f:
     f.write(output)
 
 logging.info('Finished generating protocol.md.')
