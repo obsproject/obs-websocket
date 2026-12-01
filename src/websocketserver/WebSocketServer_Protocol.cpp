@@ -383,16 +383,25 @@ void WebSocketServer::BroadcastEvent(uint64_t requiredIntent, const std::string 
 				websocketpp::lib::error_code errorCode;
 				switch (it.second->Encoding()) {
 				case WebSocketEncoding::Json:
-					if (messageJson.empty())
-						messageJson = eventMessage.dump();
+					if (messageJson.empty()) {
+						try {
+							messageJson = eventMessage.dump();
+						} catch (...) {
+							return;
+						}
+					}
 					_server.send((websocketpp::connection_hdl)it.first, messageJson,
 						     websocketpp::frame::opcode::text, errorCode);
 					it.second->IncrementOutgoingMessages();
 					break;
 				case WebSocketEncoding::MsgPack:
 					if (messageMsgPack.empty()) {
-						auto msgPackData = json::to_msgpack(eventMessage);
-						messageMsgPack = std::string(msgPackData.begin(), msgPackData.end());
+						try {
+							auto msgPackData = json::to_msgpack(eventMessage);
+							messageMsgPack = std::string(msgPackData.begin(), msgPackData.end());
+						} catch (...) {
+							return;
+						}
 					}
 					_server.send((websocketpp::connection_hdl)it.first, messageMsgPack,
 						     websocketpp::frame::opcode::binary, errorCode);
@@ -405,7 +414,14 @@ void WebSocketServer::BroadcastEvent(uint64_t requiredIntent, const std::string 
 			}
 		}
 		lock.unlock();
-		if (IsDebugEnabled() && (EventSubscription::All & requiredIntent) != 0) // Don't log high volume events
-			blog(LOG_INFO, "[WebSocketServer::BroadcastEvent] Outgoing event:\n%s", eventMessage.dump(2).c_str());
+		if (IsDebugEnabled() && (EventSubscription::All & requiredIntent) != 0) { // Don't log high volume events
+			std::string eventMessageString{};
+			try {
+				eventMessageString = eventMessage.dump(2);
+			} catch (...) {
+				return;
+			}
+			blog(LOG_INFO, "[WebSocketServer::BroadcastEvent] Outgoing event:\n%s", eventMessageString.c_str());
+		}
 	}));
 }
