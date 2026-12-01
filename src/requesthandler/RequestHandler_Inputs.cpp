@@ -699,6 +699,8 @@ RequestResult RequestHandler::SetInputAudioSyncOffset(const Request &request)
  * - `OBS_MONITORING_TYPE_NONE`
  * - `OBS_MONITORING_TYPE_MONITOR_ONLY`
  * - `OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT`
+ * 
+ * Note: This is deprecated. Please use `GetInputAudioMonitorEnabled` instead
  *
  * @requestField ?inputName | String | Name of the input to get the audio monitor type of
  * @requestField ?inputUuid | String | UUID of the input to get the audio monitor type of
@@ -707,7 +709,7 @@ RequestResult RequestHandler::SetInputAudioSyncOffset(const Request &request)
  *
  * @requestType GetInputAudioMonitorType
  * @complexity 2
- * @rpcVersion -1
+ * @rpcVersion 1
  * @initialVersion 5.0.0
  * @api requests
  * @category inputs
@@ -731,6 +733,8 @@ RequestResult RequestHandler::GetInputAudioMonitorType(const Request &request)
 
 /**
  * Sets the audio monitor type of an input.
+ * 
+ * Note: This is deprecated. Please use `SetInputAudioMonitorEnabled` instead
  *
  * @requestField ?inputName  | String | Name of the input to set the audio monitor type of
  * @requestField ?inputUuid  | String | UUID of the input to set the audio monitor type of
@@ -738,7 +742,7 @@ RequestResult RequestHandler::GetInputAudioMonitorType(const Request &request)
  *
  * @requestType SetInputAudioMonitorType
  * @complexity 2
- * @rpcVersion -1
+ * @rpcVersion 1
  * @initialVersion 5.0.0
  * @api requests
  * @category inputs
@@ -770,7 +774,73 @@ RequestResult RequestHandler::SetInputAudioMonitorType(const Request &request)
 		return RequestResult::Error(RequestStatus::InvalidRequestField,
 					    std::string("Unknown monitor type: ") + monitorTypeString);
 
-	obs_source_set_monitoring_type(input, monitorType);
+	obs_source_set_monitoring_enabled(input, monitorType != OBS_MONITORING_TYPE_NONE);
+
+	return RequestResult::Success();
+}
+
+/**
+ * Gets the audio monitor enabled status of an input.
+ *
+ * @requestField ?inputName | String | Name of the input to get the audio monitor enabled status of
+ * @requestField ?inputUuid | String | UUID of the input to get the audio monitor enabled status of
+ *
+ * @responseField monitorEnabled | Boolean | Audio monitor enabled status
+ *
+ * @requestType GetInputAudioMonitorEnabled
+ * @complexity 1
+ * @rpcVersion -1
+ * @initialVersion 5.8.0
+ * @api requests
+ * @category inputs
+ */
+RequestResult RequestHandler::GetInputAudioMonitorEnabled(const Request &request)
+{
+	RequestStatus::RequestStatus statusCode;
+	std::string comment;
+	OBSSourceAutoRelease input = request.AcquireInput(statusCode, comment);
+	if (!input)
+		return RequestResult::Error(statusCode, comment);
+
+	if (!(obs_source_get_output_flags(input) & OBS_SOURCE_AUDIO))
+		return RequestResult::Error(RequestStatus::InvalidResourceState, "The specified input does not support audio.");
+
+	json responseData;
+	responseData["monitorEnabled"] = obs_source_get_monitoring_enabled(input);
+
+	return RequestResult::Success(responseData);
+}
+
+/**
+ * Sets the audio monitor enabled status of an input.
+ *
+ * @requestField ?inputName  | String | Name of the input to set the audio monitor enabled status of
+ * @requestField ?inputUuid  | String | UUID of the input to set the audio monitor enabled status of
+ * @requestField monitorEnabled | Boolean | Audio monitor enabled status
+ *
+ * @requestType SetInputAudioMonitorEnabled
+ * @complexity 1
+ * @rpcVersion -1
+ * @initialVersion 5.8.0
+ * @api requests
+ * @category inputs
+ */
+RequestResult RequestHandler::SetInputAudioMonitorEnabled(const Request &request)
+{
+	RequestStatus::RequestStatus statusCode;
+	std::string comment;
+	OBSSourceAutoRelease input = request.AcquireInput(statusCode, comment);
+	if (!(input && request.ValidateBoolean("monitorEnabled", statusCode, comment)))
+		return RequestResult::Error(statusCode, comment);
+
+	if (!(obs_source_get_output_flags(input) & OBS_SOURCE_AUDIO))
+		return RequestResult::Error(RequestStatus::InvalidResourceState, "The specified input does not support audio.");
+
+	if (!obs_audio_monitoring_available())
+		return RequestResult::Error(RequestStatus::InvalidResourceState,
+					    "Audio monitoring is not available on this platform.");
+
+	obs_source_set_monitoring_enabled(input, request.RequestData["monitorEnabled"]);
 
 	return RequestResult::Success();
 }
