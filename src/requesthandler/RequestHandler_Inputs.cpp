@@ -479,7 +479,7 @@ RequestResult RequestHandler::ToggleInputMute(const Request &request)
  * @requestField ?inputName | String | Name of the input to get the audio mono state of
  * @requestField ?inputUuid | String | UUID of the input to get the audio mono state of
  *
- * @responseField inputAudioMono | Boolean | Whether the input's audio is forced to mono
+ * @responseField inputAudioForceMono | Boolean | Whether the input's audio is forced to mono
  *
  * @requestType GetInputAudioMono
  * @complexity 2
@@ -500,7 +500,7 @@ RequestResult RequestHandler::GetInputAudioMono(const Request &request)
 		return RequestResult::Error(RequestStatus::InvalidResourceState, "The specified input does not support audio.");
 
 	json responseData;
-	responseData["inputAudioMono"] = (obs_source_get_flags(input) & OBS_SOURCE_FLAG_FORCE_MONO) != 0;
+	responseData["inputAudioForceMono"] = (obs_source_get_flags(input) & OBS_SOURCE_FLAG_FORCE_MONO) != 0;
 	return RequestResult::Success(responseData);
 }
 
@@ -509,7 +509,7 @@ RequestResult RequestHandler::GetInputAudioMono(const Request &request)
  *
  * @requestField ?inputName     | String  | Name of the input to set the audio mono state of
  * @requestField ?inputUuid     | String  | UUID of the input to set the audio mono state of
- * @requestField inputAudioMono | Boolean | Whether the input's audio should be forced to mono
+ * @requestField inputAudioForceMono | Boolean | Whether the input's audio should be forced to mono
  *
  * @requestType SetInputAudioMono
  * @complexity 2
@@ -523,14 +523,14 @@ RequestResult RequestHandler::SetInputAudioMono(const Request &request)
 	RequestStatus::RequestStatus statusCode;
 	std::string comment;
 	OBSSourceAutoRelease input = request.AcquireInput(statusCode, comment);
-	if (!(input && request.ValidateBoolean("inputAudioMono", statusCode, comment)))
+	if (!(input && request.ValidateBoolean("inputAudioForceMono", statusCode, comment)))
 		return RequestResult::Error(statusCode, comment);
 
 	if (!(obs_source_get_output_flags(input) & OBS_SOURCE_AUDIO))
 		return RequestResult::Error(RequestStatus::InvalidResourceState, "The specified input does not support audio.");
 
 	uint32_t flags = obs_source_get_flags(input);
-	if (request.RequestData["inputAudioMono"])
+	if (request.RequestData["inputAudioForceMono"])
 		flags |= OBS_SOURCE_FLAG_FORCE_MONO;
 	else
 		flags &= ~OBS_SOURCE_FLAG_FORCE_MONO;

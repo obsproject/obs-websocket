@@ -285,7 +285,7 @@ void EventHandler::HandleInputVolumeChanged(void *param, calldata_t *data)
  *
  * @dataField inputName      | String  | Name of the input
  * @dataField inputUuid      | String  | UUID of the input
- * @dataField inputAudioMono | Boolean | Whether the input's audio is forced to mono
+ * @dataField inputAudioForceMono | Boolean | Whether the input's audio is forced to mono
  *
  * @eventType InputAudioMonoChanged
  * @eventSubscription Inputs
@@ -314,7 +314,7 @@ void EventHandler::HandleInputAudioMonoChanged(void *param, calldata_t *data)
 	json eventData;
 	eventData["inputName"] = obs_source_get_name(source);
 	eventData["inputUuid"] = obs_source_get_uuid(source);
-	eventData["inputAudioMono"] = (flags & OBS_SOURCE_FLAG_FORCE_MONO) != 0;
+	eventData["inputAudioForceMono"] = (flags & OBS_SOURCE_FLAG_FORCE_MONO) != 0;
 	eventHandler->BroadcastEvent(EventSubscription::Inputs, "InputAudioMonoChanged", eventData);
 }
 
