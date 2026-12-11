@@ -116,6 +116,8 @@ private:
 	RequestResult SetInputAudioSyncOffset(const Request &);
 	RequestResult GetInputAudioMonitorType(const Request &);
 	RequestResult SetInputAudioMonitorType(const Request &);
+	RequestResult GetInputAudioMonitorEnabled(const Request &);
+	RequestResult SetInputAudioMonitorEnabled(const Request &);
 	RequestResult GetInputAudioTracks(const Request &);
 	RequestResult SetInputAudioTracks(const Request &);
 	RequestResult GetInputDeinterlaceMode(const Request &);
