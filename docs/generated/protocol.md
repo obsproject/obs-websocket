@@ -2729,6 +2729,8 @@ communication is desired.
   - [SetInputAudioSyncOffset](#setinputaudiosyncoffset)
   - [GetInputAudioMonitorType](#getinputaudiomonitortype)
   - [SetInputAudioMonitorType](#setinputaudiomonitortype)
+  - [GetInputAudioMonitorEnabled](#getinputaudiomonitorenabled)
+  - [SetInputAudioMonitorEnabled](#setinputaudiomonitorenabled)
   - [GetInputAudioTracks](#getinputaudiotracks)
   - [SetInputAudioTracks](#setinputaudiotracks)
   - [GetInputDeinterlaceMode](#getinputdeinterlacemode)
@@ -4050,8 +4052,11 @@ The available audio monitor types are:
 - `OBS_MONITORING_TYPE_MONITOR_ONLY`
 - `OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT`
 
+Note: This is deprecated. Please use `GetInputAudioMonitorEnabled` instead
+
 - Complexity Rating: `2/5`
 - Latest Supported RPC Version: `1`
+- **⚠️ Deprecated. ⚠️**
 - Added in v5.0.0
 
 **Request Fields:**
@@ -4073,8 +4078,11 @@ The available audio monitor types are:
 
 Sets the audio monitor type of an input.
 
+Note: This is deprecated. Please use `SetInputAudioMonitorEnabled` instead
+
 - Complexity Rating: `2/5`
 - Latest Supported RPC Version: `1`
+- **⚠️ Deprecated. ⚠️**
 - Added in v5.0.0
 
 **Request Fields:**
@@ -4084,6 +4092,47 @@ Sets the audio monitor type of an input.
 | ?inputName | String | Name of the input to set the audio monitor type of | None | Unknown |
 | ?inputUuid | String | UUID of the input to set the audio monitor type of | None | Unknown |
 | monitorType | String | Audio monitor type | None | N/A |
+
+---
+
+### GetInputAudioMonitorEnabled
+
+Gets the audio monitor enabled status of an input.
+
+- Complexity Rating: `1/5`
+- Latest Supported RPC Version: `1`
+- Added in v5.8.0
+
+**Request Fields:**
+
+| Name | Type  | Description | Value Restrictions | ?Default Behavior |
+| ---- | :---: | ----------- | :----------------: | ----------------- |
+| ?inputName | String | Name of the input to get the audio monitor enabled status of | None | Unknown |
+| ?inputUuid | String | UUID of the input to get the audio monitor enabled status of | None | Unknown |
+
+**Response Fields:**
+
+| Name | Type  | Description |
+| ---- | :---: | ----------- |
+| monitorEnabled | Boolean | Audio monitor enabled status |
+
+---
+
+### SetInputAudioMonitorEnabled
+
+Sets the audio monitor enabled status of an input.
+
+- Complexity Rating: `1/5`
+- Latest Supported RPC Version: `1`
+- Added in v5.8.0
+
+**Request Fields:**
+
+| Name | Type  | Description | Value Restrictions | ?Default Behavior |
+| ---- | :---: | ----------- | :----------------: | ----------------- |
+| ?inputName | String | Name of the input to set the audio monitor enabled status of | None | Unknown |
+| ?inputUuid | String | UUID of the input to set the audio monitor enabled status of | None | Unknown |
+| monitorEnabled | Boolean | Audio monitor enabled status | None | N/A |
 
 ---
 

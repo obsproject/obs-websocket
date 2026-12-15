@@ -2747,11 +2747,11 @@
       "responseFields": []
     },
     {
-      "description": "Gets the audio monitor type of an input.\n\nThe available audio monitor types are:\n\n- `OBS_MONITORING_TYPE_NONE`\n- `OBS_MONITORING_TYPE_MONITOR_ONLY`\n- `OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT`",
+      "description": "Gets the audio monitor type of an input.\n\nThe available audio monitor types are:\n\n- `OBS_MONITORING_TYPE_NONE`\n- `OBS_MONITORING_TYPE_MONITOR_ONLY`\n- `OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT`\n\nNote: This is deprecated. Please use `GetInputAudioMonitorEnabled` instead",
       "requestType": "GetInputAudioMonitorType",
       "complexity": 2,
-      "rpcVersion": "1",
-      "deprecated": false,
+      "rpcVersion": 1,
+      "deprecated": true,
       "initialVersion": "5.0.0",
       "category": "inputs",
       "requestFields": [
@@ -2781,11 +2781,11 @@
       ]
     },
     {
-      "description": "Sets the audio monitor type of an input.",
+      "description": "Sets the audio monitor type of an input.\n\nNote: This is deprecated. Please use `SetInputAudioMonitorEnabled` instead",
       "requestType": "SetInputAudioMonitorType",
       "complexity": 2,
-      "rpcVersion": "1",
-      "deprecated": false,
+      "rpcVersion": 1,
+      "deprecated": true,
       "initialVersion": "5.0.0",
       "category": "inputs",
       "requestFields": [
@@ -2809,6 +2809,76 @@
           "valueName": "monitorType",
           "valueType": "String",
           "valueDescription": "Audio monitor type",
+          "valueRestrictions": null,
+          "valueOptional": false,
+          "valueOptionalBehavior": null
+        }
+      ],
+      "responseFields": []
+    },
+    {
+      "description": "Gets the audio monitor enabled status of an input.",
+      "requestType": "GetInputAudioMonitorEnabled",
+      "complexity": 1,
+      "rpcVersion": "1",
+      "deprecated": false,
+      "initialVersion": "5.8.0",
+      "category": "inputs",
+      "requestFields": [
+        {
+          "valueName": "inputName",
+          "valueType": "String",
+          "valueDescription": "Name of the input to get the audio monitor enabled status of",
+          "valueRestrictions": null,
+          "valueOptional": true,
+          "valueOptionalBehavior": "Unknown"
+        },
+        {
+          "valueName": "inputUuid",
+          "valueType": "String",
+          "valueDescription": "UUID of the input to get the audio monitor enabled status of",
+          "valueRestrictions": null,
+          "valueOptional": true,
+          "valueOptionalBehavior": "Unknown"
+        }
+      ],
+      "responseFields": [
+        {
+          "valueName": "monitorEnabled",
+          "valueType": "Boolean",
+          "valueDescription": "Audio monitor enabled status"
+        }
+      ]
+    },
+    {
+      "description": "Sets the audio monitor enabled status of an input.",
+      "requestType": "SetInputAudioMonitorEnabled",
+      "complexity": 1,
+      "rpcVersion": "1",
+      "deprecated": false,
+      "initialVersion": "5.8.0",
+      "category": "inputs",
+      "requestFields": [
+        {
+          "valueName": "inputName",
+          "valueType": "String",
+          "valueDescription": "Name of the input to set the audio monitor enabled status of",
+          "valueRestrictions": null,
+          "valueOptional": true,
+          "valueOptionalBehavior": "Unknown"
+        },
+        {
+          "valueName": "inputUuid",
+          "valueType": "String",
+          "valueDescription": "UUID of the input to set the audio monitor enabled status of",
+          "valueRestrictions": null,
+          "valueOptional": true,
+          "valueOptionalBehavior": "Unknown"
+        },
+        {
+          "valueName": "monitorEnabled",
+          "valueType": "Boolean",
+          "valueDescription": "Audio monitor enabled status",
           "valueRestrictions": null,
           "valueOptional": false,
           "valueOptionalBehavior": null
