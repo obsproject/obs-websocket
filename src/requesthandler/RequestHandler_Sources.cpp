@@ -17,7 +17,11 @@ You should have received a copy of the GNU General Public License along
 with this program. If not, see <https://www.gnu.org/licenses/>
 */
 
+#include <chrono>
+#include <thread>
+
 #include <QBuffer>
+#include <QScopeGuard>
 #include <QImageWriter>
 #include <QFileInfo>
 #include <QImage>
@@ -25,82 +29,116 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "RequestHandler.h"
 
-QImage TakeSourceScreenshot(obs_source_t *source, bool &success, uint32_t requestedWidth = 0, uint32_t requestedHeight = 0)
+// A null source captures the main canvas after composition and transitions.
+static QImage TakeScreenshot(obs_source_t *source, uint32_t requestedWidth, uint32_t requestedHeight, bool canYield)
 {
-	// Get info about the requested source
-	const uint32_t sourceWidth = obs_source_get_width(source);
-	const uint32_t sourceHeight = obs_source_get_height(source);
-	const double sourceAspectRatio = ((double)sourceWidth / (double)sourceHeight);
-
-	uint32_t imgWidth = sourceWidth;
-	uint32_t imgHeight = sourceHeight;
-
-	// Determine suitable image width
-	if (requestedWidth) {
-		imgWidth = requestedWidth;
-
-		if (!requestedHeight)
-			imgHeight = ((double)imgWidth / sourceAspectRatio);
-	}
-
-	// Determine suitable image height
-	if (requestedHeight) {
-		imgHeight = requestedHeight;
-
-		if (!requestedWidth)
-			imgWidth = ((double)imgHeight * sourceAspectRatio);
-	}
-
-	// Create final image texture
-	QImage ret(imgWidth, imgHeight, QImage::Format::Format_RGBA8888);
-	ret.fill(0);
-
-	// Video image buffer
-	uint8_t *videoData = nullptr;
-	uint32_t videoLinesize = 0;
-
-	// Enter graphics context
 	obs_enter_graphics();
+	const auto leaveGraphics = qScopeGuard([] { obs_leave_graphics(); });
 
-	gs_texrender_t *texRender = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
-	gs_stagesurf_t *stageSurface = gs_stagesurface_create(imgWidth, imgHeight, GS_RGBA);
+	gs_texture_t *texture = nullptr;
+	if (!source) {
+		// obs_get_main_texture assumes the main canvas has an active video mix.
+		obs_video_info info;
+		if (!obs_get_video_info(&info))
+			return {};
+		texture = obs_get_main_texture();
+		if (!texture)
+			return {};
+	}
 
-	success = false;
-	gs_texrender_reset(texRender);
-	if (gs_texrender_begin(texRender, imgWidth, imgHeight)) {
+	const uint32_t sourceWidth = source ? obs_source_get_width(source) : gs_texture_get_width(texture);
+	const uint32_t sourceHeight = source ? obs_source_get_height(source) : gs_texture_get_height(texture);
+	if (!sourceWidth || !sourceHeight) {
+		// Unloaded sources can still be requested at an explicit size.
+		if (!source || !requestedWidth || !requestedHeight)
+			return {};
+		QImage empty(requestedWidth, requestedHeight, QImage::Format_RGBA8888);
+		empty.fill(Qt::transparent);
+		return empty;
+	}
+
+	uint32_t width = requestedWidth ? requestedWidth : sourceWidth;
+	uint32_t height = requestedHeight ? requestedHeight : sourceHeight;
+	if (requestedWidth && !requestedHeight)
+		height = uint64_t(width) * sourceHeight / sourceWidth;
+	else if (requestedHeight && !requestedWidth)
+		width = uint64_t(height) * sourceWidth / sourceHeight;
+	if (!width || !height)
+		return {};
+
+	// Stage a native-size SDR program frame directly. Scaling and HDR to SDR
+	// conversion go through libobs, as does rendering an individual source.
+	gs_color_format format = texture ? gs_texture_get_color_format(texture) : GS_RGBA;
+	gs_texrender_t *render = nullptr;
+	const auto destroyRender = qScopeGuard([&] {
+		if (render)
+			gs_texrender_destroy(render);
+	});
+	const bool canCopy = format == GS_RGBA || (format == GS_BGRA && Q_BYTE_ORDER == Q_LITTLE_ENDIAN);
+	if (source || width != sourceWidth || height != sourceHeight || !canCopy) {
+		format = GS_RGBA;
+		render = gs_texrender_create(format, GS_ZS_NONE);
+		if (!render || !gs_texrender_begin(render, width, height))
+			return {};
+
 		vec4 background;
 		vec4_zero(&background);
-
 		gs_clear(GS_CLEAR_COLOR, &background, 0.0f, 0);
 		gs_ortho(0.0f, (float)sourceWidth, 0.0f, (float)sourceHeight, -100.0f, 100.0f);
 
 		gs_blend_state_push();
 		gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
-
-		obs_source_inc_showing(source);
-		obs_source_video_render(source);
-		obs_source_dec_showing(source);
-
-		gs_blend_state_pop();
-		gs_texrender_end(texRender);
-
-		gs_stage_texture(stageSurface, gs_texrender_get_texture(texRender));
-		if (gs_stagesurface_map(stageSurface, &videoData, &videoLinesize)) {
-			int lineSize = ret.bytesPerLine();
-			for (uint y = 0; y < imgHeight; y++) {
-				memcpy(ret.scanLine(y), videoData + (y * videoLinesize), lineSize);
-			}
-			gs_stagesurface_unmap(stageSurface);
-			success = true;
+		if (source) {
+			obs_source_inc_showing(source);
+			obs_source_video_render(source);
+			obs_source_dec_showing(source);
+		} else {
+			obs_render_main_texture();
 		}
+		gs_blend_state_pop();
+		gs_texrender_end(render);
+		texture = gs_texrender_get_texture(render);
 	}
 
-	gs_stagesurface_destroy(stageSurface);
-	gs_texrender_destroy(texRender);
+	gs_stagesurf_t *surface = gs_stagesurface_create(width, height, format);
+	if (!surface)
+		return {};
+	const auto destroySurface = qScopeGuard([&] { gs_stagesurface_destroy(surface); });
+	gs_stage_texture(surface, texture);
+
+	// Only this request owns the staging surface. OpenGL can run the
+	// transfer while we yield the context. Mapping still synchronizes if
+	// the GPU needs longer. Metal completes the transfer during staging.
+	const int device = gs_get_device_type();
+	// Skip the scheduling delay for thumbnails smaller than 1 MiB.
+	if (canYield && device == GS_DEVICE_OPENGL && uint64_t(width) * height >= 512 * 512) {
+		gs_flush();
+		obs_leave_graphics();
+		const auto reenter = qScopeGuard([] { obs_enter_graphics(); });
+		std::this_thread::sleep_for(std::chrono::microseconds(500));
+	}
+
+	uint8_t *data = nullptr;
+	uint32_t stride = 0;
+	if (!gs_stagesurface_map(surface, &data, &stride))
+		return {};
+	const auto unmap = qScopeGuard([&] { gs_stagesurface_unmap(surface); });
+
+	// Match OBS's opaque program screenshot while retaining alpha for sources.
+	// RGB32 stores the color channels in BGR order on little-endian platforms.
+	QImage::Format imageFormat = QImage::Format_RGBA8888;
+	if (!source)
+		imageFormat = format == GS_BGRA ? QImage::Format_RGB32 : QImage::Format_RGBX8888;
+
+	// A D3D11 device rebuild can invalidate mapped storage. Keep that
+	// backend locked. Re-enter before unmapping on every exit path.
+	const QImage mapped(static_cast<const uchar *>(data), width, height, stride, imageFormat);
+	if (!canYield || (device != GS_DEVICE_OPENGL && device != GS_DEVICE_METAL))
+		return mapped.copy();
 
 	obs_leave_graphics();
-
-	return ret;
+	const auto reenter = qScopeGuard([] { obs_enter_graphics(); });
+	return mapped.copy();
 }
 
 bool IsImageFormatValid(std::string format)
@@ -148,8 +186,8 @@ RequestResult RequestHandler::GetSourceActive(const Request &request)
 /**
  * Gets a Base64-encoded screenshot of a source.
  *
- * The `imageWidth` and `imageHeight` parameters are treated as "scale to inner", meaning the smallest ratio will be used and the aspect ratio of the original resolution is kept.
- * If `imageWidth` and `imageHeight` are not specified, the compressed image will use the full resolution of the source.
+ * Omit both dimensions for the full source resolution. Specify one dimension to preserve the aspect ratio,
+ * or both to request an exact size.
  *
  * **Compatible with inputs and scenes.**
  *
@@ -172,13 +210,26 @@ RequestResult RequestHandler::GetSourceActive(const Request &request)
  */
 RequestResult RequestHandler::GetSourceScreenshot(const Request &request)
 {
+	return ProcessScreenshot(request, ScreenshotType::Source);
+}
+
+RequestResult RequestHandler::ProcessScreenshot(const Request &request, ScreenshotType type)
+{
 	RequestStatus::RequestStatus statusCode;
 	std::string comment;
-	OBSSourceAutoRelease source = request.AcquireSource("canvasUuid", "sourceName", "sourceUuid", statusCode, comment);
-	if (!(source && request.ValidateString("imageFormat", statusCode, comment)))
+	OBSSourceAutoRelease source;
+	if (type != ScreenshotType::Program) {
+		source = request.AcquireSource("canvasUuid", "sourceName", "sourceUuid", statusCode, comment);
+		if (!source)
+			return RequestResult::Error(statusCode, comment);
+	}
+
+	const bool saveToFile = type == ScreenshotType::SaveSource;
+	if (!request.ValidateString("imageFormat", statusCode, comment) ||
+	    (saveToFile && !request.ValidateString("imageFilePath", statusCode, comment)))
 		return RequestResult::Error(statusCode, comment);
 
-	if (obs_source_get_type(source) != OBS_SOURCE_TYPE_INPUT && obs_source_get_type(source) != OBS_SOURCE_TYPE_SCENE)
+	if (source && obs_source_get_type(source) != OBS_SOURCE_TYPE_INPUT && obs_source_get_type(source) != OBS_SOURCE_TYPE_SCENE)
 		return RequestResult::Error(RequestStatus::InvalidResourceType, "The specified source is not an input or a scene.");
 
 	std::string imageFormat = request.RequestData["imageFormat"];
@@ -186,6 +237,15 @@ RequestResult RequestHandler::GetSourceScreenshot(const Request &request)
 	if (!IsImageFormatValid(imageFormat))
 		return RequestResult::Error(RequestStatus::InvalidRequestField,
 					    "Your specified image format is invalid or not supported by this system.");
+
+	QFileInfo filePathInfo;
+	if (saveToFile) {
+		std::string imageFilePath = request.RequestData["imageFilePath"];
+		filePathInfo.setFile(QString::fromStdString(imageFilePath));
+		if (!filePathInfo.absoluteDir().exists())
+			return RequestResult::Error(RequestStatus::ResourceNotFound,
+						    "The directory for your file path does not exist.");
+	}
 
 	uint32_t requestedWidth{0};
 	uint32_t requestedHeight{0};
@@ -212,11 +272,19 @@ RequestResult RequestHandler::GetSourceScreenshot(const Request &request)
 		compressionQuality = request.RequestData["imageCompressionQuality"];
 	}
 
-	bool success;
-	QImage renderedImage = TakeSourceScreenshot(source, success, requestedWidth, requestedHeight);
-
-	if (!success)
+	// Only yield for WebSocket workers, which drain before module unload.
+	// Plugin API callers have no session. SerialFrame runs on the graphics
+	// thread, and a nested call must preserve its caller's context.
+	const bool canYield = _session && !gs_get_context() && !obs_in_task_thread(OBS_TASK_GRAPHICS);
+	QImage renderedImage = TakeScreenshot(source, requestedWidth, requestedHeight, canYield);
+	if (renderedImage.isNull())
 		return RequestResult::Error(RequestStatus::RequestProcessingFailed, "Failed to render screenshot.");
+
+	if (saveToFile) {
+		if (!renderedImage.save(filePathInfo.absoluteFilePath(), imageFormat.c_str(), compressionQuality))
+			return RequestResult::Error(RequestStatus::RequestProcessingFailed, "Failed to save screenshot.");
+		return RequestResult::Success();
+	}
 
 	QByteArray encodedImgBytes;
 	QBuffer buffer(&encodedImgBytes);
@@ -237,8 +305,8 @@ RequestResult RequestHandler::GetSourceScreenshot(const Request &request)
 /**
  * Saves a screenshot of a source to the filesystem.
  *
- * The `imageWidth` and `imageHeight` parameters are treated as "scale to inner", meaning the smallest ratio will be used and the aspect ratio of the original resolution is kept.
- * If `imageWidth` and `imageHeight` are not specified, the compressed image will use the full resolution of the source.
+ * Omit both dimensions for the full source resolution. Specify one dimension to preserve the aspect ratio,
+ * or both to request an exact size.
  *
  * **Compatible with inputs and scenes.**
  *
@@ -260,64 +328,7 @@ RequestResult RequestHandler::GetSourceScreenshot(const Request &request)
  */
 RequestResult RequestHandler::SaveSourceScreenshot(const Request &request)
 {
-	RequestStatus::RequestStatus statusCode;
-	std::string comment;
-	OBSSourceAutoRelease source = request.AcquireSource("canvasUuid", "sourceName", "sourceUuid", statusCode, comment);
-	if (!(source && request.ValidateString("imageFormat", statusCode, comment) &&
-	      request.ValidateString("imageFilePath", statusCode, comment)))
-		return RequestResult::Error(statusCode, comment);
-
-	if (obs_source_get_type(source) != OBS_SOURCE_TYPE_INPUT && obs_source_get_type(source) != OBS_SOURCE_TYPE_SCENE)
-		return RequestResult::Error(RequestStatus::InvalidResourceType, "The specified source is not an input or a scene.");
-
-	std::string imageFormat = request.RequestData["imageFormat"];
-	std::string imageFilePath = request.RequestData["imageFilePath"];
-
-	if (!IsImageFormatValid(imageFormat))
-		return RequestResult::Error(RequestStatus::InvalidRequestField,
-					    "Your specified image format is invalid or not supported by this system.");
-
-	QFileInfo filePathInfo(QString::fromStdString(imageFilePath));
-	if (!filePathInfo.absoluteDir().exists())
-		return RequestResult::Error(RequestStatus::ResourceNotFound, "The directory for your file path does not exist.");
-
-	uint32_t requestedWidth{0};
-	uint32_t requestedHeight{0};
-	int compressionQuality{-1};
-
-	if (request.Contains("imageWidth")) {
-		if (!request.ValidateOptionalNumber("imageWidth", statusCode, comment, 8, 4096))
-			return RequestResult::Error(statusCode, comment);
-
-		requestedWidth = request.RequestData["imageWidth"];
-	}
-
-	if (request.Contains("imageHeight")) {
-		if (!request.ValidateOptionalNumber("imageHeight", statusCode, comment, 8, 4096))
-			return RequestResult::Error(statusCode, comment);
-
-		requestedHeight = request.RequestData["imageHeight"];
-	}
-
-	if (request.Contains("imageCompressionQuality")) {
-		if (!request.ValidateOptionalNumber("imageCompressionQuality", statusCode, comment, -1, 100))
-			return RequestResult::Error(statusCode, comment);
-
-		compressionQuality = request.RequestData["imageCompressionQuality"];
-	}
-
-	bool success;
-	QImage renderedImage = TakeSourceScreenshot(source, success, requestedWidth, requestedHeight);
-
-	if (!success)
-		return RequestResult::Error(RequestStatus::RequestProcessingFailed, "Failed to render screenshot.");
-
-	QString absoluteFilePath = filePathInfo.absoluteFilePath();
-
-	if (!renderedImage.save(absoluteFilePath, imageFormat.c_str(), compressionQuality))
-		return RequestResult::Error(RequestStatus::RequestProcessingFailed, "Failed to save screenshot.");
-
-	return RequestResult::Success();
+	return ProcessScreenshot(request, ScreenshotType::SaveSource);
 }
 
 // Intentionally undocumented
