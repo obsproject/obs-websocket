@@ -174,6 +174,7 @@ private:
 	RequestResult SetSceneItemPrivateSettings(const Request &);
 
 	// Outputs
+	RequestResult GetProgramScreenshot(const Request &);
 	RequestResult GetVirtualCamStatus(const Request &);
 	RequestResult ToggleVirtualCam(const Request &);
 	RequestResult StartVirtualCam(const Request &);
@@ -225,6 +226,9 @@ private:
 	RequestResult GetMonitorList(const Request &);
 	RequestResult OpenVideoMixProjector(const Request &);
 	RequestResult OpenSourceProjector(const Request &);
+
+	enum class ScreenshotType { Source, SaveSource, Program };
+	static RequestResult ProcessScreenshot(const Request &, ScreenshotType type);
 
 	SessionPtr _session;
 	static const std::unordered_map<std::string, RequestMethodHandler> _handlerMap;

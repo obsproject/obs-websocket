@@ -155,6 +155,7 @@ const std::unordered_map<std::string, RequestMethodHandler> RequestHandler::_han
 	{"SetSceneItemPrivateSettings", &RequestHandler::SetSceneItemPrivateSettings},
 
 	// Outputs
+	{"GetProgramScreenshot", &RequestHandler::GetProgramScreenshot},
 	{"GetVirtualCamStatus", &RequestHandler::GetVirtualCamStatus},
 	{"ToggleVirtualCam", &RequestHandler::ToggleVirtualCam},
 	{"StartVirtualCam", &RequestHandler::StartVirtualCam},

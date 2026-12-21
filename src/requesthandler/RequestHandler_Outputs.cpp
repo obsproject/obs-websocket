@@ -32,6 +32,33 @@ static bool ReplayBufferAvailable()
 }
 
 /**
+ * Gets a Base64-encoded screenshot of the main canvas program output, including transitions.
+ * In Studio Mode, changes to the preview scene are only visible here once they reach program.
+ * No active stream or recording is required.
+ *
+ * Omit both dimensions for the base canvas resolution. Specify one dimension to preserve the aspect ratio,
+ * or both to request an exact size.
+ *
+ * @requestField imageFormat              | String | Image compression format to use. Use `GetVersion` to get compatible image formats
+ * @requestField ?imageWidth              | Number | Width to scale the screenshot to                                                                                         | >= 8, <= 4096 | Base canvas dimension
+ * @requestField ?imageHeight             | Number | Height to scale the screenshot to                                                                                        | >= 8, <= 4096 | Base canvas dimension
+ * @requestField ?imageCompressionQuality | Number | Compression quality to use. 0 for high compression, 100 for uncompressed. -1 to use "default" (whatever that means, idk) | >= -1, <= 100 | -1
+ *
+ * @responseField imageData | String | Base64-encoded screenshot
+ *
+ * @requestType GetProgramScreenshot
+ * @complexity 4
+ * @rpcVersion -1
+ * @initialVersion 5.8.0
+ * @category outputs
+ * @api requests
+ */
+RequestResult RequestHandler::GetProgramScreenshot(const Request &request)
+{
+	return ProcessScreenshot(request, ScreenshotType::Program);
+}
+
+/**
  * Gets the status of the virtualcam output.
  *
  * @responseField outputActive | Boolean | Whether the output is active
