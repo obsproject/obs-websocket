@@ -17,6 +17,9 @@ You should have received a copy of the GNU General Public License along
 with this program. If not, see <https://www.gnu.org/licenses/>
 */
 
+#include <chrono>
+#include <thread>
+
 #include <QBuffer>
 #include <QScopeGuard>
 #include <QImageWriter>
@@ -27,7 +30,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "RequestHandler.h"
 
 // A null source captures the main canvas after composition and transitions.
-static QImage TakeScreenshot(obs_source_t *source, uint32_t requestedWidth, uint32_t requestedHeight)
+static QImage TakeScreenshot(obs_source_t *source, uint32_t requestedWidth, uint32_t requestedHeight, bool canYield)
 {
 	obs_enter_graphics();
 	const auto leaveGraphics = qScopeGuard([] { obs_leave_graphics(); });
@@ -103,6 +106,18 @@ static QImage TakeScreenshot(obs_source_t *source, uint32_t requestedWidth, uint
 	const auto destroySurface = qScopeGuard([&] { gs_stagesurface_destroy(surface); });
 	gs_stage_texture(surface, texture);
 
+	// Only this request owns the staging surface. OpenGL can run the
+	// transfer while we yield the context. Mapping still synchronizes if
+	// the GPU needs longer. Metal completes the transfer during staging.
+	const int device = gs_get_device_type();
+	// Skip the scheduling delay for thumbnails smaller than 1 MiB.
+	if (canYield && device == GS_DEVICE_OPENGL && uint64_t(width) * height >= 512 * 512) {
+		gs_flush();
+		obs_leave_graphics();
+		const auto reenter = qScopeGuard([] { obs_enter_graphics(); });
+		std::this_thread::sleep_for(std::chrono::microseconds(500));
+	}
+
 	uint8_t *data = nullptr;
 	uint32_t stride = 0;
 	if (!gs_stagesurface_map(surface, &data, &stride))
@@ -114,7 +129,16 @@ static QImage TakeScreenshot(obs_source_t *source, uint32_t requestedWidth, uint
 	QImage::Format imageFormat = QImage::Format_RGBA8888;
 	if (!source)
 		imageFormat = format == GS_BGRA ? QImage::Format_RGB32 : QImage::Format_RGBX8888;
-	return QImage(data, width, height, stride, imageFormat).copy();
+
+	// A D3D11 device rebuild can invalidate mapped storage. Keep that
+	// backend locked. Re-enter before unmapping on every exit path.
+	const QImage mapped(static_cast<const uchar *>(data), width, height, stride, imageFormat);
+	if (!canYield || (device != GS_DEVICE_OPENGL && device != GS_DEVICE_METAL))
+		return mapped.copy();
+
+	obs_leave_graphics();
+	const auto reenter = qScopeGuard([] { obs_enter_graphics(); });
+	return mapped.copy();
 }
 
 bool IsImageFormatValid(std::string format)
@@ -248,7 +272,11 @@ RequestResult RequestHandler::ProcessScreenshot(const Request &request, Screensh
 		compressionQuality = request.RequestData["imageCompressionQuality"];
 	}
 
-	QImage renderedImage = TakeScreenshot(source, requestedWidth, requestedHeight);
+	// Only yield for WebSocket workers, which drain before module unload.
+	// Plugin API callers have no session. SerialFrame runs on the graphics
+	// thread, and a nested call must preserve its caller's context.
+	const bool canYield = _session && !gs_get_context() && !obs_in_task_thread(OBS_TASK_GRAPHICS);
+	QImage renderedImage = TakeScreenshot(source, requestedWidth, requestedHeight, canYield);
 	if (renderedImage.isNull())
 		return RequestResult::Error(RequestStatus::RequestProcessingFailed, "Failed to render screenshot.");
 

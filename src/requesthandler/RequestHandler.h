@@ -228,7 +228,7 @@ private:
 	RequestResult OpenSourceProjector(const Request &);
 
 	enum class ScreenshotType { Source, SaveSource, Program };
-	static RequestResult ProcessScreenshot(const Request &, ScreenshotType type);
+	RequestResult ProcessScreenshot(const Request &, ScreenshotType type);
 
 	SessionPtr _session;
 	static const std::unordered_map<std::string, RequestMethodHandler> _handlerMap;
