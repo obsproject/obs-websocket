@@ -173,12 +173,15 @@ RequestResult RequestHandler::GetSceneItemSource(const Request &request)
  *
  * Scenes only
  *
- * @requestField ?canvasUuid       | String  | UUID of the canvas the scene is in, if using the sceneName field
- * @requestField ?sceneName        | String  | Name of the scene to create the new item in
- * @requestField ?sceneUuid        | String  | UUID of the scene to create the new item in
- * @requestField ?sourceName       | String  | Name of the source to add to the scene
- * @requestField ?sourceUuid       | String  | UUID of the source to add to the scene
- * @requestField ?sceneItemEnabled | Boolean | Enable state to apply to the scene item on creation | True
+ * Specify the scene by `sceneName` or `sceneUuid` and the source by `sourceName` or `sourceUuid`.
+ * For each pair, the UUID takes precedence over the name.
+ *
+ * @requestField ?canvasUuid       | String  | UUID of the canvas the scene is in, if using the sceneName field | Uses the main canvas for name lookups
+ * @requestField ?sceneName        | String  | Name of the scene to create the new item in                      | If omitted, `sceneUuid` is required
+ * @requestField ?sceneUuid        | String  | UUID of the scene to create the new item in                      | If omitted, `sceneName` is required
+ * @requestField ?sourceName       | String  | Name of the source to add to the scene                           | If omitted, `sourceUuid` is required
+ * @requestField ?sourceUuid       | String  | UUID of the source to add to the scene                           | If omitted, `sourceName` is required
+ * @requestField ?sceneItemEnabled | Boolean | Enable state to apply to the scene item on creation              | True
  *
  * @responseField sceneItemId | Number | Numeric ID of the scene item
  *
@@ -700,9 +703,11 @@ RequestResult RequestHandler::GetSceneItemIndex(const Request &request)
  *
  * Scenes and Groups
  *
- * @requestField ?canvasUuid    | String | UUID of the canvas the scene is in, if using the sceneName field
- * @requestField ?sceneName     | String | Name of the scene the item is in
- * @requestField ?sceneUuid     | String | UUID of the scene the item is in
+ * Specify the scene or group by `sceneName` or `sceneUuid`. If both are provided, `sceneUuid` takes precedence.
+ *
+ * @requestField ?canvasUuid    | String | UUID of the canvas the scene is in, if using the sceneName field | Uses the main canvas for name lookups
+ * @requestField ?sceneName     | String | Name of the scene the item is in                                 | If omitted, `sceneUuid` is required
+ * @requestField ?sceneUuid     | String | UUID of the scene the item is in                                 | If omitted, `sceneName` is required
  * @requestField sceneItemId    | Number | Numeric ID of the scene item         | >= 0
  * @requestField sceneItemIndex | Number | New index position of the scene item | >= 0
  *

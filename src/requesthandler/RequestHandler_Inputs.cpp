@@ -123,13 +123,15 @@ RequestResult RequestHandler::GetSpecialInputs(const Request &)
 /**
  * Creates a new input, adding it as a scene item to the specified scene.
  *
- * @requestField ?canvasUuid       | String | UUID of the canvas the scene is in, if using the sceneName field
- * @requestField ?sceneName        | String | Name of the scene to add the input to as a scene item
- * @requestField ?sceneUuid        | String | UUID of the scene to add the input to as a scene item
+ * Specify the scene by `sceneName` or `sceneUuid`. If both are provided, `sceneUuid` takes precedence.
+ *
+ * @requestField ?canvasUuid       | String | UUID of the canvas the scene is in, if using the sceneName field | Uses the main canvas for name lookups
+ * @requestField ?sceneName        | String | Name of the scene to add the input to as a scene item            | If omitted, `sceneUuid` is required
+ * @requestField ?sceneUuid        | String | UUID of the scene to add the input to as a scene item            | If omitted, `sceneName` is required
  * @requestField inputName         | String | Name of the new input to created
  * @requestField inputKind         | String | The kind of input to be created
- * @requestField ?inputSettings    | Object | Settings object to initialize the input with                  | Default settings used
- * @requestField ?sceneItemEnabled | Boolean | Whether to set the created scene item to enabled or disabled | True
+ * @requestField ?inputSettings    | Object | Settings object to initialize the input with                     | Default settings used
+ * @requestField ?sceneItemEnabled | Boolean | Whether to set the created scene item to enabled or disabled    | True
  *
  * @responseField inputUuid   | String | UUID of the newly created input
  * @responseField sceneItemId | Number | ID of the newly created scene item
